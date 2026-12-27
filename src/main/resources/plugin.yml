@@ -2,7 +2,7 @@
 #       所以下面必须写死真实值 —— 不能用 Maven 的美元花括号占位符，
 #       否则 Bukkit 会因为插件名含非法字符而拒绝加载。
 name: YinwuVillagerDiscount
-version: '1.0.0'
+version: '1.0.1'
 main: org.yinwu.villagerdiscount.YinwuVillagerDiscountPlugin
 api-version: '1.21'
 description: 共享村民折扣：任何人治愈僵尸村民后，全服玩家都享受那份折扣（移植 totos-carpet-tweaks 的 sharedVillagerDiscounts，Folia 兼容）

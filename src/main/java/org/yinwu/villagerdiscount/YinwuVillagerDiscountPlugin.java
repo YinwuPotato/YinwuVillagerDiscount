@@ -71,11 +71,16 @@ public class YinwuVillagerDiscountPlugin extends YinwuPlugin {
     }
 
     /** /yvd reload 调用。 */
-    public void reloadAll() {
+    public boolean reloadAll() {
         config.reload();
-        if (store != null) {
-            store.stopAutoSave();
-            store.load();
+        if (store == null) {
+            return true;
+        }
+        store.stopAutoSave();
+        try {
+            // load() 会合并未保存的更改。写盘失败时保留这些更改，等待下次重试。
+            return store.load() && store.saveNow();
+        } finally {
             store.startAutoSave(config.saveIntervalSeconds());
         }
     }

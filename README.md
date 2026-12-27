@@ -1,6 +1,6 @@
 # YinwuVillagerDiscount — 共享村民折扣
 
-[下载 1.0.0 版](https://github.com/YinwuPotato/YinwuVillagerDiscount/releases/latest) · Canvas 26.3 · 内含 YinwuPluginLib 1.0.3
+[下载 1.0.1 版](https://github.com/YinwuPotato/YinwuVillagerDiscount/releases/latest) · Canvas 26.4.1 · 内含 YinwuPluginLib 1.0.4
 
 **任何人治愈一只僵尸村民后，那份折扣对全服玩家生效** —— 不需要每个人都去治愈一遍。
 
@@ -8,9 +8,16 @@
 > `sharedVillagerDiscounts` 规则（LGPL-3.0）。原 mod 只能跑在 Fabric 服务端，
 > 本插件用 Paper/Folia API 在 Canvas 上实现同样的效果。
 >
-> ⚡ 完全兼容 Folia 区域线程。
+> 村民声望的读写在村民所在的区域线程执行。
 
 ---
+
+## 1.0.1 更新
+
+- `/yvd reload` 会合并尚未保存的治愈、接管和清理记录。保存期间发生的新变化会留到下一轮写入。
+- `data.yml` 读取失败时保留内存数据并暂停覆盖文件，修复后可重载。写入失败时保留待保存的记录。
+- 关闭次级声望共享后，治愈时不会再分发旧记录里的次级声望。降低上限后，后续补写采用新上限，已获得的声望不会被扣减。
+- 修复多个区域同时更新时统计数遗漏的问题，内置共享库升级至 YinwuPluginLib 1.0.4。
 
 ## 1. 它到底做了什么
 
@@ -65,8 +72,7 @@ price = clamp(base + max(0, floor(base × demand × priceMultiplier)) + specialP
 mod 不写数据，所以它的"求和"永远只统计真实的治愈声望。
 而本插件必须写数据，于是会遇到一个问题：
 
-> 一旦把共享值 20 写给了 10 个玩家，下次再"求和"就会得到 20×10 = 200，
-> 封顶成 100 —— 数值被插件自己写的数据污染，直接跳到满折扣。
+> 如果将玩家各自的声望直接相加，插件之前共享给其他玩家的数值也会被重复计算。
 
 解决办法：记录**上次写入值 `applied`**，用 `现在读到的值 − applied` 还原出
 "这一次治愈真正新增的声望"，再累加到权威共享值上：
@@ -81,16 +87,9 @@ canonical = min( max(shared, applied) + max(0, curerNow - applied), 上限 )
 |---|---|---|---|
 | 玩家 A 首次治愈 | A=20 | delta = 20−0 = 20 | **20** |
 | 插件写入所有人 | A=20, B=20, C=20 | — | 20 |
-| 玩家 B 又治愈一次 | B=40（原版累加） | **delta = min(40, rawCap=20) − applied(20) = 0** | **20（不再增长）** |
+| 玩家 B 再次治愈 | 上次写入 20 | 无论读到的增量是多少，最终值均受上限约束 | **20** |
 
-> ⚠️ **共享值在一次治愈后就已经封顶**，重复治愈不会让它继续变大。
-> 原因：原版 `MAJOR_POSITIVE` 的**原始值上限就是 20**（代码常量 `MAJOR_POSITIVE_MAX_RAW = 20`），
-> 而配置里的 `share.max-value: 100` 是**有效声望**口径，除以权重 5 换算成原始值上限 `100/5 = 20`
-> （`DiscountManager.java:80`：`rawCap = min(maxValue / 5, 20)`）。
-> 治愈者自己能到 raw 40，但插件只会写入到 raw 20 —— 这是刻意的**防超模**设计，不是 bug。
->
-> 另一个被共享的传言 `MINOR_POSITIVE` 原始值上限是 **25**（`MINOR_POSITIVE_MAX_RAW = 25`），
-> 由 `share.share-minor-positive: true` 控制是否一起共享。
+默认 `share.max-value: 100` 表示有效声望。`MAJOR_POSITIVE` 权重为 5，换算后原始值上限为 20，所以首次达到 20 后不会继续增加。`MINOR_POSITIVE` 的原始值上限为 25，可通过 `share.share-minor-positive` 控制是否共享。
 
 ---
 
@@ -123,10 +122,10 @@ canonical = min( max(shared, applied) + max(0, curerNow - applied), 上限 )
 | `share.notify-curer` | `true` | 治愈者收到一条"折扣已共享"提示 |
 | `share.apply-delay-ticks` | `2` | 治愈后延迟多少 tick 再读写（等原版把 gossip 写完） |
 | `data.save-interval-seconds` | `300` | `data.yml` 定时落盘（有变更才写） |
-| `data.purge-after-days` | `30` | 超过该天数没再出现的村民记录会被清理（`0` = 不清理） |
+| `data.purge-after-days` | `30` | `/yvd purge` 默认使用的天数，按记录的 `last-seen` 判断。`0` 表示需手动指定正数天数 |
 | `messages.*` | 中文 | 聊天提示文本（6 个键：治愈者提示、重载、清理结果等），支持 `&` 颜色代码 |
 
-数据文件 `plugins/YinwuVillagerDiscount/data.yml`：
+数据文件为 `plugins/YinwuVillagerDiscount/data.yml`。重载时优先保留内存里尚未保存的更改，其他条目从磁盘刷新。建议停服后备份再手动编辑。
 
 ```yaml
 version: 1
@@ -147,7 +146,7 @@ villagers:
 EntityTransformEvent(CURED)              ← 僵尸村民转化完成的瞬间
   └─ 取 ZombieVillager#getConversionPlayer()  ← 直接拿到治愈者（比 mod 的 mixin 还省事）
      └─ atEntityLater(新村民, …, apply-delay-ticks)   ← 村民自己的区域线程
-        ├─ 读该村民全部玩家的 MAJOR_POSITIVE
+        ├─ 读取治愈者的声望及村民已有的共享记录
         ├─ 增量法算出新的共享值（封顶）
         ├─ 写给所有在线玩家（共享 MAJOR_POSITIVE，按配置共享 MINOR_POSITIVE）
         └─ 记入 data.yml（异步落盘）
@@ -156,7 +155,7 @@ PlayerInteractEntityEvent / PlayerTradeEvent
   └─ atEntity(村民, …) → 若该村民已有共享值且该玩家低于它，补写
 ```
 
-- 村民的 gossip 读写**只发生在该村民自己的区域线程**上，不碰其它实体 → 零线程违规
+- 村民的 gossip 读写在该村民自己的区域线程执行。
 - 玩家 UUID 不是实体状态，跨线程读取安全
 - 写 gossip 用的是 `Villager#setReputations(Map)`，整表替换
 - **默认共享两种传言**：`MAJOR_POSITIVE`（权重 5，原始值封顶 20）与 `MINOR_POSITIVE`（权重 1，原始值封顶 25）。
@@ -169,7 +168,7 @@ PlayerInteractEntityEvent / PlayerTradeEvent
 
 ## 5. 安装
 
-1. 备份世界，将 `yinwu-villagerdiscount-1.0.0.jar` 放进 `plugins/`
+1. 停服后备份世界与 `plugins/YinwuVillagerDiscount/data.yml`，移出旧版并将 `yinwu-villagerdiscount-1.0.1.jar` 放进 `plugins/`
    （**jar 里已经 shade 了 YinwuPluginLib，不需要单独安装它**）
 2. 重启服务器
 3. 启动日志应出现：
@@ -217,20 +216,20 @@ PlayerInteractEntityEvent / PlayerTradeEvent
 
 ## 8. 从源码构建
 
-仓库保留了 [父 POM](parent/pom.xml) 及 Windows 构建脚本。需要 JDK 25、Canvas API 及配套依赖、[YinwuPluginLib](https://github.com/YinwuPotato/YinwuPluginLib) 1.0.3。
+仓库保留了 [父 POM](parent/pom.xml) 及 Windows 构建脚本。需要 JDK 25、Canvas API 及配套依赖、[YinwuPluginLib](https://github.com/YinwuPotato/YinwuPluginLib) 1.0.4。
 
-1. 在共享库项目中执行 `mvn clean install`，确认生成 `YinwuPluginLib-1.0.3.jar`。
+1. 在共享库项目中执行 `mvn clean install`，确认生成 `YinwuPluginLib-1.0.4.jar`。
 2. 若使用原有目录布局，构建脚本从 `..\libraries` 查找 Canvas API，从 `..\..\.buildcache` 读取依赖，从 `..\..\Sur\YinwuPluginLib*\target` 读取共享库。也可用以下环境变量指定位置。
 3. 在项目根目录打开命令提示符，按本地路径修改示例。依赖目录中的 JAR 应直接放在该目录下。
 
 ```bat
-set "YINWU_CANVAS_API=D:\Minecraft\deps\canvas-api.jar"
-set "YINWU_LIB_JAR=D:\Minecraft\deps\YinwuPluginLib-1.0.3.jar"
-set "YINWU_LIB_CACHE=D:\Minecraft\deps"
+set "YINWU_CANVAS_API=%USERPROFILE%\Minecraft\deps\canvas-api.jar"
+set "YINWU_LIB_JAR=%USERPROFILE%\Minecraft\deps\YinwuPluginLib-1.0.4.jar"
+set "YINWU_LIB_CACHE=%USERPROFILE%\Minecraft\deps"
 build-javac.bat
 ```
 
-脚本以 `--release 21` 编译，合入共享库并生成 `yinwu-villagerdiscount-1.0.0.jar`。服务器无需单独安装共享库。
+脚本以 `--release 21` 编译，合入共享库并生成 `yinwu-villagerdiscount-1.0.1.jar`。服务器无需单独安装共享库。
 
 ## License | 许可证
 

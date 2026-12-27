@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 rem =====================================================================
-rem  YinwuVillagerDiscount builder   (Canvas 26.3 / Folia fork)
+rem  YinwuVillagerDiscount builder   (Canvas 26.4.1 / Folia fork)
 rem
 rem  This module lives in the Van tree (Canvas plugins) and follows the Van
 rem  convention: no Maven, just javac + jar.
@@ -12,15 +12,15 @@ rem  API jar : the Canvas API jar if found under ..\libraries\ ,
 rem            otherwise ..\..\.buildcache\paper-api.jar
 rem            (this plugin only uses the Paper API, which Canvas implements)
 rem  Deps    : ..\..\.buildcache\*.jar
-rem            ..\..\Sur\YinwuPluginLib*\target\YinwuPluginLib-1.0.3.jar
-rem  Output  : yinwu-villagerdiscount-1.0.0.jar  (module root)
+rem            ..\..\Sur\YinwuPluginLib*\target\YinwuPluginLib-1.0.4.jar
+rem  Output  : yinwu-villagerdiscount-1.0.1.jar  (module root)
 rem =====================================================================
 
-set "OUT_JAR=yinwu-villagerdiscount-1.0.0.jar"
+set "OUT_JAR=yinwu-villagerdiscount-1.0.1.jar"
 set "CACHE=%~dp0..\..\.buildcache"
 set "LIBDIR="
 for /d %%D in ("%~dp0..\..\Sur\YinwuPluginLib*") do set "LIBDIR=%%~fD"
-set "LIB=%LIBDIR%\target\YinwuPluginLib-1.0.3.jar"
+set "LIB=%LIBDIR%\target\YinwuPluginLib-1.0.4.jar"
 
 if defined YINWU_LIB_CACHE set "CACHE=%YINWU_LIB_CACHE%"
 if defined YINWU_LIB_JAR set "LIB=%YINWU_LIB_JAR%"
@@ -45,8 +45,8 @@ if not defined API_JAR (
 rem ---------- 2. javac ----------
 set "JAVAC="
 if defined JAVA_HOME if exist "%JAVA_HOME%\bin\javac.exe" set "JAVAC=%JAVA_HOME%\bin\javac.exe"
-if not defined JAVAC for /d %%D in ("C:\Program Files\Eclipse Adoptium\jdk-25*") do if not defined JAVAC if exist "%%~fD\bin\javac.exe" set "JAVAC=%%~fD\bin\javac.exe"
-if not defined JAVAC if exist "C:\Program Files\Java\jdk-25\bin\javac.exe" set "JAVAC=C:\Program Files\Java\jdk-25\bin\javac.exe"
+if not defined JAVAC for /d %%D in ("%ProgramFiles%\Eclipse Adoptium\jdk-25*") do if not defined JAVAC if exist "%%~fD\bin\javac.exe" set "JAVAC=%%~fD\bin\javac.exe"
+if not defined JAVAC if exist "%ProgramFiles%\Java\jdk-25\bin\javac.exe" set "JAVAC=%ProgramFiles%\Java\jdk-25\bin\javac.exe"
 if not defined JAVAC where javac.exe >nul 2>nul && set "JAVAC=javac.exe"
 if not defined JAVAC ( echo [ERR] javac.exe not found. Install JDK 21+ or set JAVA_HOME. & pause & exit /b 1 )
 

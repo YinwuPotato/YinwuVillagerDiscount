@@ -36,7 +36,7 @@
         <!-- 运行时目标：Paper 1.21.8（Folia 兼容） -->
         <paper-api.version>1.21.8-R0.1-SNAPSHOT</paper-api.version>
         <!-- 共享库版本，与 YinwuPluginLib 的 <version> 保持一致 -->
-        <yinwu-lib.version>1.0.3</yinwu-lib.version>
+        <yinwu-lib.version>1.0.4</yinwu-lib.version>
 
         <!-- 构建插件版本 -->
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>

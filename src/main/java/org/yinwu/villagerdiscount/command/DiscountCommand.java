@@ -88,7 +88,7 @@ public class DiscountCommand implements CommandExecutor, TabCompleter {
         org.yinwu.villagerdiscount.data.SharedDiscountStore.Entry entry = store.peek(villager.getUniqueId());
         lines.add("plugin-record: " + (entry == null
                 ? "(无记录 —— 插件认为这只村民没被治愈过)"
-                : "shared=" + entry.shared + " applied=" + entry.applied + " cures=" + entry.cures));
+                : "shared=" + entry.shared() + " applied=" + entry.applied() + " cures=" + entry.cures()));
 
         java.util.Map<java.util.UUID, com.destroystokyo.paper.entity.villager.Reputation> reps = villager.getReputations();
         lines.add("gossip-entries=" + reps.size());
@@ -212,8 +212,16 @@ public class DiscountCommand implements CommandExecutor, TabCompleter {
         if (!requireAdmin(sender)) {
             return;
         }
-        plugin.scheduler().global(plugin::reloadAll);
-        sender.sendMessage(config.prefix() + config.message("reloaded").replace('&', '§'));
+        plugin.scheduler().global(() -> {
+            boolean ok = plugin.reloadAll();
+            String message = config.prefix() + (ok ? config.message("reloaded").replace('&', '§')
+                    : "§c折扣数据读写失败，已保留内存记录，请检查日志并重试。");
+            if (sender instanceof org.bukkit.entity.Player player) {
+                plugin.scheduler().atEntity(player, () -> player.sendMessage(message));
+            } else {
+                sender.sendMessage(message);
+            }
+        });
     }
 
     private void purge(CommandSender sender, String[] args) {
@@ -234,7 +242,10 @@ public class DiscountCommand implements CommandExecutor, TabCompleter {
             return;
         }
         int removed = store.purge(days);
-        store.saveNow();
+        if (!store.saveNow()) {
+            sender.sendMessage(config.prefix() + "§c清理结果尚未写入磁盘，请检查日志。");
+            return;
+        }
         sender.sendMessage(config.prefix() + config.format("purged", "%count%", String.valueOf(removed)));
     }
 

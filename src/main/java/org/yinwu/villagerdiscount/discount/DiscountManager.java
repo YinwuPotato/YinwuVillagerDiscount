@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 共享折扣核心。
@@ -51,9 +52,9 @@ public class DiscountManager {
     private final VillagerDiscountConfig config;
     private final SharedDiscountStore store;
 
-    private volatile int curedTotal;
-    private volatile int appliedTotal;
-    private volatile int adoptedTotal;
+    private final AtomicInteger curedTotal = new AtomicInteger();
+    private final AtomicInteger appliedTotal = new AtomicInteger();
+    private final AtomicInteger adoptedTotal = new AtomicInteger();
 
     public DiscountManager(YinwuVillagerDiscountPlugin plugin, VillagerDiscountConfig config,
                            SharedDiscountStore store) {
@@ -70,47 +71,50 @@ public class DiscountManager {
     }
 
     private void handleCure(Villager villager, UUID curerId) {
-        if (villager.isDead() || !villager.isValid()) {
+        if (!config.enabled() || villager.isDead() || !villager.isValid()) {
             return;
         }
         UUID villagerId = villager.getUniqueId();
-        SharedDiscountStore.Entry entry = store.entry(villagerId);
+        SharedDiscountStore.Entry entry = store.peek(villagerId);
+        if (entry == null) {
+            entry = new SharedDiscountStore.Entry(0, 0, 0, 0, System.currentTimeMillis());
+        }
 
         // 原始值上限：配置里的 max-value 是"有效声望"口径（100 = 原版最大），换算成原始值要除以权重
         int rawCap = Math.max(1, Math.min(config.maxValue() / MAJOR_POSITIVE_WEIGHT, MAJOR_POSITIVE_MAX_RAW));
 
         int curerValue = curerId == null ? 0 : read(villager, curerId, SHARED_TYPE);
-        int delta = Math.max(0, curerValue - entry.applied);
-        int base = Math.max(entry.shared, entry.applied);
+        int delta = Math.max(0, curerValue - entry.applied());
+        int base = Math.max(entry.shared(), entry.applied());
         int canonical = Math.min(base + delta, rawCap);
 
         // MINOR_POSITIVE：原版治愈同时给 +25，取"治愈者现值 / 历史值"的较大者（原版上限就是 25）
-        int minor = entry.minor;
-        if (config.shareMinorPositive()) {
+        boolean shareMinor = config.shareMinorPositive();
+        int minor = entry.minor();
+        if (shareMinor) {
             int curerMinor = curerId == null ? 0 : read(villager, curerId, SHARED_TYPE_MINOR);
             minor = Math.max(minor, Math.min(curerMinor, MINOR_POSITIVE_MAX_RAW));
         }
 
-        if (canonical <= 0 && minor <= 0) {
+        // 关闭次级声望共享后仍保留历史值，但不能在治愈时把旧值继续发给在线玩家。
+        int targetMinor = shareMinor ? minor : 0;
+        if (canonical <= 0 && targetMinor <= 0) {
             plugin.debug("村民 " + villagerId + " 治愈后没有可共享的声望，跳过");
             return;
         }
 
-        int changed = applyTo(villager, onlinePlayerIds(), canonical, minor);
-        entry.shared = canonical;
-        entry.applied = canonical;
-        entry.minor = minor;
-        entry.cures++;
-        entry.lastSeen = System.currentTimeMillis();
-        store.markDirty();
+        int changed = applyTo(villager, onlinePlayerIds(), canonical, targetMinor);
+        entry = new SharedDiscountStore.Entry(canonical, canonical, minor,
+                entry.cures() + 1, System.currentTimeMillis());
+        store.put(villagerId, entry);
 
-        curedTotal++;
-        appliedTotal += changed;
+        curedTotal.incrementAndGet();
+        appliedTotal.addAndGet(changed);
 
         plugin.debug("村民 " + villagerId + " 共享值 → MAJOR_POSITIVE=" + canonical
                 + "（治愈增量 " + delta + "，有效 " + (canonical * MAJOR_POSITIVE_WEIGHT) + "）"
-                + " / MINOR_POSITIVE=" + minor
-                + "，写入 " + changed + " 名玩家，累计治愈 " + entry.cures + " 次");
+                + " / MINOR_POSITIVE=" + targetMinor
+                + "，写入 " + changed + " 名玩家，累计治愈 " + entry.cures() + " 次");
 
         if (config.notifyCurer() && curerId != null) {
             Player curer = plugin.getServer().getPlayer(curerId);
@@ -130,7 +134,7 @@ public class DiscountManager {
     /** 玩家右键村民或开始交易时调用。 */
     public void applyForPlayer(Villager villager, Player player) {
         UUID playerId = player.getUniqueId();
-        if (villager.isDead() || !villager.isValid()) {
+        if (!config.enabled() || villager.isDead() || !villager.isValid()) {
             return; // 先挡掉已失效实体，避免区域归属查询踩空
         }
         // 时序关键：交易界面是紧跟着右键事件打开的，如果把写入派发到下一 tick，
@@ -146,15 +150,15 @@ public class DiscountManager {
 
     /** 真正执行补写；必须在村民自己的区域线程上调用。 */
     private void applyNow(Villager villager, UUID playerId) {
-        if (villager.isDead() || !villager.isValid()) {
+        if (!config.enabled() || villager.isDead() || !villager.isValid()) {
             return;
         }
         SharedDiscountStore.Entry entry = adoptIfNeeded(villager);
         if (entry == null) {
             return;
         }
-        int targetMajor = entry.shared;
-        int targetMinor = config.shareMinorPositive() ? entry.minor : 0;
+        int targetMajor = Math.min(entry.shared(), Math.max(1, config.maxValue() / MAJOR_POSITIVE_WEIGHT));
+        int targetMinor = config.shareMinorPositive() ? entry.minor() : 0;
         if (targetMajor <= 0 && targetMinor <= 0) {
             return;
         }
@@ -165,7 +169,7 @@ public class DiscountManager {
         }
         int changed = applyTo(villager, List.of(playerId), targetMajor, targetMinor);
         if (changed > 0) {
-            appliedTotal += changed;
+            appliedTotal.addAndGet(changed);
             plugin.debug("为玩家 " + playerId + " 补写村民 " + villager.getUniqueId()
                     + " 的共享折扣 → MAJOR_POSITIVE=" + targetMajor + " / MINOR_POSITIVE=" + targetMinor);
         }
@@ -194,16 +198,14 @@ public class DiscountManager {
             return null; // 确实没被治愈过，不建记录
         }
         int rawCap = Math.max(1, Math.min(config.maxValue() / MAJOR_POSITIVE_WEIGHT, MAJOR_POSITIVE_MAX_RAW));
-        SharedDiscountStore.Entry entry = store.entry(villagerId);
-        entry.shared = Math.min(major, rawCap);
-        entry.applied = entry.shared;
-        entry.minor = config.shareMinorPositive() ? Math.min(minor, MINOR_POSITIVE_MAX_RAW) : 0;
-        entry.cures = 0; // 不是插件记到的治愈
-        entry.lastSeen = System.currentTimeMillis();
-        store.markDirty();
-        adoptedTotal++;
-        plugin.debug("接管存量村民 " + villagerId + "：MAJOR_POSITIVE=" + entry.shared
-                + " / MINOR_POSITIVE=" + entry.minor + "（插件安装前治愈的，就地现算）");
+        int shared = Math.min(major, rawCap);
+        SharedDiscountStore.Entry entry = new SharedDiscountStore.Entry(shared, shared,
+                config.shareMinorPositive() ? Math.min(minor, MINOR_POSITIVE_MAX_RAW) : 0,
+                0, System.currentTimeMillis());
+        store.put(villagerId, entry);
+        adoptedTotal.incrementAndGet();
+        plugin.debug("接管存量村民 " + villagerId + "：MAJOR_POSITIVE=" + entry.shared()
+                + " / MINOR_POSITIVE=" + entry.minor() + "（插件安装前治愈的，就地现算）");
         return entry;
     }
 
@@ -273,15 +275,15 @@ public class DiscountManager {
     // ---- 供 /yvd info ----
 
     public int curedTotal() {
-        return curedTotal;
+        return curedTotal.get();
     }
 
     public int appliedTotal() {
-        return appliedTotal;
+        return appliedTotal.get();
     }
 
     /** 接管的存量村民数量（插件安装前就治愈好的）。 */
     public int adoptedTotal() {
-        return adoptedTotal;
+        return adoptedTotal.get();
     }
 }
