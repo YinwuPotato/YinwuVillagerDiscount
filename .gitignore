@@ -1,17 +1,20 @@
-# 构建产物（成品 jar 走 GitHub Release，不进仓库树）
-# 注意：.gitignore 不支持行尾注释，注释必须独占一行
 target/
 out/
 build/
+.gradle/
+.idea/
+.vscode/
 *.class
 *.jar
 *.log
-
-# IDE
-.idea/
 *.iml
-.vscode/
-
-# OS
+*.db
+*.db-*
+*.tmp
+*.stackdump
+dependency-reduced-pom.xml
+build-args.txt
+libs/
+libs-*/
 .DS_Store
 Thumbs.db

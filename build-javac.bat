@@ -22,8 +22,11 @@ set "LIBDIR="
 for /d %%D in ("%~dp0..\..\Sur\YinwuPluginLib*") do set "LIBDIR=%%~fD"
 set "LIB=%LIBDIR%\target\YinwuPluginLib-1.0.3.jar"
 
+if defined YINWU_LIB_CACHE set "CACHE=%YINWU_LIB_CACHE%"
+if defined YINWU_LIB_JAR set "LIB=%YINWU_LIB_JAR%"
+
 rem ---------- 1. API jar ----------
-set "API_JAR="
+set "API_JAR=%YINWU_CANVAS_API%"
 for /f "delims=" %%F in ('dir /b /s /o-d "%~dp0..\libraries\io\canvasmc\canvas\canvas-api\canvas-api-*.jar" 2^>nul') do (
   if not defined API_JAR set "API_JAR=%%~fF"
 )
@@ -34,8 +37,7 @@ if not defined API_JAR (
 )
 if not defined API_JAR if exist "%CACHE%\paper-api.jar" set "API_JAR=%CACHE%\paper-api.jar"
 if not defined API_JAR (
-  echo [ERR] no API jar: put canvas-api-*.jar under Van\libraries\ or run
-  echo       node ???\dl-paperapi.mjs  to fill .buildcache\
+  echo [ERR] Set YINWU_CANVAS_API to your Canvas API jar.
   pause
   exit /b 1
 )
@@ -49,7 +51,7 @@ if not defined JAVAC where javac.exe >nul 2>nul && set "JAVAC=javac.exe"
 if not defined JAVAC ( echo [ERR] javac.exe not found. Install JDK 21+ or set JAVA_HOME. & pause & exit /b 1 )
 
 set "JAR=jar.exe"
-for %%D in ("%JAVAC%") do if not "%%~dpD"=="" set "JAR=%%~dpDjar.exe"
+if /i not "%JAVAC%"=="javac.exe" for %%D in ("%JAVAC%") do set "JAR=%%~dpDjar.exe"
 
 echo API jar : %API_JAR%
 echo lib     : %LIB%
@@ -65,7 +67,7 @@ rem ---------- 4. compile ----------
 if exist out rmdir /s /q out
 mkdir out
 echo [1/2] compiling ...
-dir /s /b "src\*.java" > "%TEMP%\yvd-srcs.txt"
+(for /r "src\main\java" %%F in (*.java) do @echo "%%~fF") > "%TEMP%\yvd-srcs.txt"
 "%JAVAC%" -encoding UTF-8 --release 21 -proc:none -cp "!CP!" -d out "@%TEMP%\yvd-srcs.txt"
 if errorlevel 1 goto fail
 
@@ -82,6 +84,8 @@ if errorlevel 1 goto fail
 rem ---------- 6. package (classes + shaded lib + resources) ----------
 echo [3/3] packaging ...
 if exist "%OUT_JAR%" del /q "%OUT_JAR%"
+if not exist "out\META-INF" mkdir "out\META-INF"
+copy /y "LICENSE" "out\META-INF\LICENSE" >nul || goto fail
 "%JAR%" --create --file "%OUT_JAR%" -C out . -C src\main\resources .
 if errorlevel 1 goto fail
 

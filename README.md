@@ -1,6 +1,6 @@
 # YinwuVillagerDiscount — 共享村民折扣
 
-**最新版本：v1.0.0** | [下载 Release](https://github.com/YinwuPotato/YinwuVillagerDiscount/releases/tag/v1.0.0)
+[下载 1.0.0 版](https://github.com/YinwuPotato/YinwuVillagerDiscount/releases/latest) · Canvas 26.3 · 内含 YinwuPluginLib 1.0.3
 
 **任何人治愈一只僵尸村民后，那份折扣对全服玩家生效** —— 不需要每个人都去治愈一遍。
 
@@ -149,7 +149,7 @@ EntityTransformEvent(CURED)              ← 僵尸村民转化完成的瞬间
      └─ atEntityLater(新村民, …, apply-delay-ticks)   ← 村民自己的区域线程
         ├─ 读该村民全部玩家的 MAJOR_POSITIVE
         ├─ 增量法算出新的共享值（封顶）
-        ├─ 写给所有在线玩家（只改 MAJOR_POSITIVE，其它声望保留）
+        ├─ 写给所有在线玩家（共享 MAJOR_POSITIVE，按配置共享 MINOR_POSITIVE）
         └─ 记入 data.yml（异步落盘）
 
 PlayerInteractEntityEvent / PlayerTradeEvent
@@ -169,7 +169,7 @@ PlayerInteractEntityEvent / PlayerTradeEvent
 
 ## 5. 安装
 
-1. 把 `yinwu-villagerdiscount-1.0.0.jar` 放进 `plugins/` 并重启
+1. 备份世界，将 `yinwu-villagerdiscount-1.0.0.jar` 放进 `plugins/`
    （**jar 里已经 shade 了 YinwuPluginLib，不需要单独安装它**）
 2. 重启服务器
 3. 启动日志应出现：
@@ -215,41 +215,22 @@ PlayerInteractEntityEvent / PlayerTradeEvent
 
 ---
 
-## 8. 构建
+## 8. 从源码构建
 
-本模块在 **Van 树**（Canvas 插件）里，遵循 Van 约定：**不用 Maven，javac + jar 一把梭**。
+仓库保留了 [父 POM](parent/pom.xml) 及 Windows 构建脚本。需要 JDK 25、Canvas API 及配套依赖、[YinwuPluginLib](https://github.com/YinwuPotato/YinwuPluginLib) 1.0.3。
+
+1. 在共享库项目中执行 `mvn clean install`，确认生成 `YinwuPluginLib-1.0.3.jar`。
+2. 若使用原有目录布局，构建脚本从 `..\libraries` 查找 Canvas API，从 `..\..\.buildcache` 读取依赖，从 `..\..\Sur\YinwuPluginLib*\target` 读取共享库。也可用以下环境变量指定位置。
+3. 在项目根目录打开命令提示符，按本地路径修改示例。依赖目录中的 JAR 应直接放在该目录下。
 
 ```bat
-cd Van\YinwuVillagerDiscount-村民折扣共享
+set "YINWU_CANVAS_API=D:\Minecraft\deps\canvas-api.jar"
+set "YINWU_LIB_JAR=D:\Minecraft\deps\YinwuPluginLib-1.0.3.jar"
+set "YINWU_LIB_CACHE=D:\Minecraft\deps"
 build-javac.bat
 ```
 
-产物：`Van\YinwuVillagerDiscount-村民折扣共享\yinwu-villagerdiscount-1.0.0.jar`（模块根目录）
-
-脚本做的事：
-1. 找 API jar —— 优先 `Van\libraries\...\canvas-api-*.jar`，找不到就退回 `..\..\.buildcache\paper-api.jar`
-   （本插件只用 Paper API，Canvas 完整实现它，所以两者都能编译）
-2. `javac --release 21` 编译 `src\main\java\**`
-3. **把 `Sur\YinwuPluginLib-共享库` 的类 shade 进 jar** —— 因为插件 `extends YinwuPlugin`，
-   而 Van 树里其它插件都是独立实现。这一步等价于 Sur 那边的 `maven-shade-plugin`，
-   少了它运行时会 `NoClassDefFoundError: net/yinwu/lib/plugin/YinwuPlugin`
-4. 把 `src\main\resources`（plugin.yml / config.yml）一起打进包
-
-> **构建前置**：第 3 步需要 `Sur\YinwuPluginLib-共享库\target\YinwuPluginLib-1.0.3.jar`。
-> 若不存在，先构建共享库（`mvn clean install` 或 `自动化\compile-check.bat YinwuPluginLib`）。
-
-**辅助校验**（不打包，只编译，Sur/Van 都能用）：
-
-```bat
-自动化\compile-check.bat YinwuVillagerDiscount
-```
-
-`pom.xml` 仍保留（声明依赖用，父 POM 已随仓库提供在 `parent/pom.xml`），
-但本模块的正式构建路径是 `build-javac.bat`。
-
-**依赖**：`YinwuPluginLib`（**已打进 jar**，服务器上不需要单独安装）、Paper API 1.21+。**无任何软依赖。**
-
----
+脚本以 `--release 21` 编译，合入共享库并生成 `yinwu-villagerdiscount-1.0.0.jar`。服务器无需单独安装共享库。
 
 ## License | 许可证
 
